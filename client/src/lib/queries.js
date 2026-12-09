@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { teamsApi, playersApi, recordsApi, fixturesApi, tradesApi, lineupsApi, favoritesApi, settingsApi, leagueInfoApi, uclApi, weeklyApi, uclKnockoutApi, auctionApi, revolutionApi, scoutingApi, auctionTargetsApi, auctionIntelApi, winrateApi, specialEditionsApi, tlgApi, teamKnockoutApi } from "./api"
+import { teamsApi, playersApi, recordsApi, fixturesApi, tradesApi, lineupsApi, favoritesApi, settingsApi, leagueInfoApi, uclApi, weeklyApi, uclKnockoutApi, auctionApi, revolutionApi, scoutingApi, auctionTargetsApi, auctionIntelApi, winrateApi, specialEditionsApi, tlgApi, teamKnockoutApi, friendliesApi, playerIdsApi } from "./api"
 
 export const QK = {
   teams:    ["teams"],
@@ -1207,5 +1207,67 @@ export const useForceKnockoutWinner = () => {
       qc.invalidateQueries({ queryKey: ["team-knockout-current"] })
       qc.invalidateQueries({ queryKey: ["fixtures"] })
     },
+  })
+}
+
+// ── Friendly Matches Rivalry (standalone — never touches other records) ──────
+export const useFriendlies = (playerId) =>
+  useQuery({ queryKey: ["friendlies", String(playerId)], queryFn: () => friendliesApi.forPlayer(playerId), enabled: !!playerId })
+
+export const useFriendlyMutations = () => {
+  const qc = useQueryClient()
+  const refresh = () => qc.invalidateQueries({ queryKey: ["friendlies"] })
+  return {
+    create: useMutation({ mutationFn: (b) => friendliesApi.create(b), onSuccess: refresh }),
+    update: useMutation({ mutationFn: ({ id, ...b }) => friendliesApi.update(id, b), onSuccess: refresh }),
+    remove: useMutation({ mutationFn: ({ id, recordedById }) => friendliesApi.remove(id, recordedById), onSuccess: refresh }),
+    updateSeries: useMutation({ mutationFn: ({ id, ...b }) => friendliesApi.updateSeries(id, b), onSuccess: refresh }),
+    removeSeries: useMutation({ mutationFn: ({ id, recordedById }) => friendliesApi.removeSeries(id, recordedById), onSuccess: refresh }),
+  }
+}
+
+
+// ── Player User IDs + ID Forgery alerts ───────────────────────────────────────
+export const useTeamPlayerIds = (teamId) =>
+  useQuery({ queryKey: ["player-ids", String(teamId)], queryFn: () => playerIdsApi.forTeam(teamId), enabled: !!teamId })
+
+export const usePlayerIdMutations = () => {
+  const qc = useQueryClient()
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["player-ids"] })
+    qc.invalidateQueries({ queryKey: ["id-forgery"] })
+    qc.invalidateQueries({ queryKey: ["players"] })
+  }
+  return {
+    add:    useMutation({ mutationFn: ({ playerId, value }) => playerIdsApi.add(playerId, value), onSuccess: refresh }),
+    edit:    useMutation({ mutationFn: ({ id, value }) => playerIdsApi.edit(id, value), onSuccess: refresh }),
+    remove:  useMutation({ mutationFn: (id) => playerIdsApi.remove(id), onSuccess: refresh }),
+    dismiss: useMutation({ mutationFn: (id) => playerIdsApi.dismissRequest(id), onSuccess: refresh }),
+  }
+}
+
+export const useIdChangeRequests = () =>
+  useQuery({ queryKey: ["id-forgery", "requests"], queryFn: playerIdsApi.requests, refetchInterval: 60000 })
+
+export const useDecideIdRequest = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, action }) => playerIdsApi.decideRequest(id, action),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["id-forgery"] })
+      qc.invalidateQueries({ queryKey: ["player-ids"] })
+      qc.invalidateQueries({ queryKey: ["players"] })
+    },
+  })
+}
+
+export const useIdForgeryAlerts = (status = "open") =>
+  useQuery({ queryKey: ["id-forgery", status], queryFn: () => playerIdsApi.alerts(status), refetchInterval: 60000 })
+
+export const useSetIdAlertStatus = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, status }) => playerIdsApi.setAlertStatus(id, status),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["id-forgery"] }),
   })
 }

@@ -143,7 +143,17 @@ router.get("/:id", async (req, res, next) => {
     `, [req.params.id])
     const availableSeasons = allSeasonsRes.rows.map(r => r.season_number)
 
-    res.json({ ...player, record, matchHistory: historyRes.rows, currentSeason, availableSeasons })
+    // Most recently added User ID (separate player_ids table) — shown on the profile
+    let userId = null
+    try {
+      const uidRes = await query(
+        "SELECT id_value FROM player_ids WHERE player_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1",
+        [req.params.id]
+      )
+      userId = uidRes.rows[0]?.id_value ?? null
+    } catch { /* table not created yet — ignore */ }
+
+    res.json({ ...player, record, matchHistory: historyRes.rows, currentSeason, availableSeasons, userId })
   } catch (err) { next(err) }
 })
 

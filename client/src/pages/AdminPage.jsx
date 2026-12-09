@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { LayoutDashboard, Users, Activity, Calendar, CalendarDays, ArrowLeftRight, Shield, Settings, AlertTriangle, RotateCcw, Trophy, Gavel, RefreshCw, Zap, Flame, Download } from "lucide-react"
+import { LayoutDashboard, Users, Activity, Calendar, CalendarDays, ArrowLeftRight, Shield, Settings, AlertTriangle, RotateCcw, Trophy, Gavel, RefreshCw, Zap, Flame, Download, ShieldAlert } from "lucide-react"
 import Layout from "../components/layout/Layout"
 import AdminOverview from "../components/admin/AdminOverview"
 import PlayerManagement from "../components/admin/PlayerManagement"
@@ -19,9 +19,10 @@ import TlgAdmin from "../components/admin/TlgAdmin"
 import TeamKnockoutAdmin from "../components/admin/TeamKnockoutAdmin"
 import LeaguePlayoffAdmin from "../components/admin/LeaguePlayoffAdmin"
 import DuoTournamentAdmin from "../components/admin/DuoTournamentAdmin"
+import IdForgeryAdmin from "../components/admin/IdForgeryAdmin"
 import ReplacementModule from "../components/common/ReplacementModule"
 import Loading from "../components/common/Loading"
-import { usePlayers, useRecords, useFixtures, useTrades, useSettings } from "../lib/queries"
+import { usePlayers, useRecords, useFixtures, useTrades, useSettings, useIdForgeryAlerts, useIdChangeRequests } from "../lib/queries"
 import { useQueryClient } from "@tanstack/react-query"
 import weeklyCardImg   from "../../images/weeklycard.png"
 import weekCardImg     from "../../images/weekcard.png"
@@ -643,6 +644,7 @@ const TABS = [
   { id: "fixtures",   label: "Fixtures",     icon: Calendar        },
   { id: "teamresults",label: "Team Results", icon: Users           },
   { id: "trades",     label: "Trades",       icon: ArrowLeftRight  },
+  { id: "idforgery",  label: "ID Forgery",   icon: ShieldAlert     },
   { id: "auction",    label: "Auction",      icon: Gavel, href: "/admin/auction" },
 ]
 
@@ -840,6 +842,9 @@ export default function AdminPage() {
   const { data: settings = {} }                      = useSettings()
 
   const pendingTrades = trades.filter(t => t.status === "pending_admin")
+  const { data: forgeryOpenAlerts = [] } = useIdForgeryAlerts("open")
+  const { data: idRequests = [] }        = useIdChangeRequests()
+  const forgeryOpen = [...forgeryOpenAlerts, ...idRequests]
   const isLoading     = pLoading || rLoading || fLoading
 
   const stats = {
@@ -876,7 +881,7 @@ export default function AdminPage() {
       <div className="flex items-center gap-1 border-b border-surface-border overflow-x-auto -mb-px mb-0">
         {TABS.map(({ id, label, icon: Icon, href }) => {
           const isActive  = activeTab === id
-          const showAlert = id === "trades" && pendingTrades.length > 0
+          const showAlert = (id === "trades" && pendingTrades.length > 0) || (id === "idforgery" && forgeryOpen.length > 0)
           return (
             <button key={id} onClick={() => href ? navigate(href) : setActiveTab(id)}
               className={cn(
@@ -887,7 +892,7 @@ export default function AdminPage() {
               )}>
               <Icon className="w-4 h-4" />
               {label}
-              {showAlert && <span className="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0" />}
+              {showAlert && <span className={cn("w-2 h-2 rounded-full flex-shrink-0", id === "idforgery" ? "bg-rose-500 animate-pulse" : "bg-amber-400")} />}
             </button>
           )
         })}
@@ -1026,10 +1031,11 @@ export default function AdminPage() {
           <FixtureResults fixtures={fixtures} />
         )}
         {activeTab === "retention" && <RetentionAdmin />}
+        {activeTab === "idforgery" && <IdForgeryAdmin />}
         {activeTab === "trades" && (
           <TradeApproval trades={pendingTrades} />
         )}
-        {isLoading && activeTab !== "setup" && activeTab !== "overview" && activeTab !== "trades" && (
+        {isLoading && activeTab !== "setup" && activeTab !== "overview" && activeTab !== "trades" && activeTab !== "idforgery" && (
           <Loading />
         )}
       </div>

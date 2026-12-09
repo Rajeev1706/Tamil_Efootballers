@@ -79,6 +79,11 @@ function PlayerSquadCard({ player, canUpload }) {
         <div className="mt-4">
           <p className="text-sm font-semibold text-white">{player.name}</p>
           {player.alias && <p className="text-xs text-slate-500">"{player.alias}"</p>}
+          {player.userId && (
+            <p className="mt-2 text-xs text-slate-500">
+              User ID: <span className="font-mono font-semibold text-accent">{player.userId}</span>
+            </p>
+          )}
         </div>
 
         {/* Upload section — visible to admin or the player's own team */}
@@ -96,6 +101,8 @@ function PlayerSquadCard({ player, canUpload }) {
 }
 
 import HeadToHead from "../components/player/HeadToHead"
+import FriendlyRivalry from "../components/player/FriendlyRivalry"
+import MatchHistory from "../components/player/MatchHistory"
 import SeasonSummary from "../components/player/SeasonSummary"
 import TournamentHistory from "../components/player/TournamentHistory"
 import FormHeatmap from "../components/player/FormHeatmap"
@@ -338,64 +345,11 @@ export default function PlayerProfile() {
 
         {/* Left — Match history + Head-to-head */}
         <div className="xl:col-span-2 space-y-6">
-          <div className="card overflow-hidden">
-            <div className="px-5 py-4 border-b border-surface-border">
-              <h2 className="text-base font-semibold text-white">Match history</h2>
-              {allHistory.length > 5 && (
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Showing last 5 of {allHistory.length} matches
-                </p>
-              )}
-            </div>
-
-            {!allHistory.length ? (
-              <div className="px-5 py-12 text-center text-slate-500 text-sm">
-                No matches logged yet.
-              </div>
-            ) : (
-              <div className="divide-y divide-surface-border/50">
-                {allHistory.slice(0, 5).map(m => (
-                  <div key={m.id}
-                    className="flex items-center gap-4 px-5 py-3.5 hover:bg-surface-hover transition-colors">
-                    <span className="text-xs text-slate-600 w-14 flex-shrink-0">
-                      {m.date
-                        ? new Date(m.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
-                        : "—"}
-                    </span>
-                    <div className="flex-1 min-w-0 flex items-center gap-2">
-                      <span className="text-sm text-slate-300 truncate">vs {m.opponentName}</span>
-                      {m.isWalkover ? (
-                        <span className="text-xs font-bold text-orange-400 bg-orange-400/10 border border-orange-400/25 px-1.5 py-0.5 rounded flex-shrink-0">
-                          WO
-                        </span>
-                      ) : m.playerScore !== null && m.playerScore !== undefined ? (
-                        <span className="text-xs font-mono font-bold text-white px-1.5 py-0.5 rounded bg-pitch-800 border border-surface-border flex-shrink-0">
-                          {m.playerScore}-{m.opponentScore}
-                        </span>
-                      ) : null}
-                      {m.matchType && m.matchType !== "league" && (
-                        <span className="text-xs text-slate-500 capitalize hidden sm:inline">
-                          · {m.matchType.toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-                    <span className={cn(
-                      "text-xs font-bold px-2 py-0.5 rounded border flex-shrink-0",
-                      m.isWalkoverGiven
-                        ? "bg-orange-400/10 text-orange-400 border-orange-400/25"
-                        : m.result === "win"  ? "bg-emerald-400/10 text-emerald-400 border-emerald-400/25"
-                        : m.result === "draw" ? "bg-amber-400/10 text-amber-400 border-amber-400/25"
-                        : "bg-rose-400/10 text-rose-400 border-rose-400/25"
-                    )}>
-                      {m.isWalkoverGiven ? "WO" : m.result.toUpperCase()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <MatchHistory player={player} />
 
           <HeadToHead matchHistory={allHistory} />
+
+          <FriendlyRivalry player={player} />
         </div>
 
         {/* Right — Player squad, Season summary */}

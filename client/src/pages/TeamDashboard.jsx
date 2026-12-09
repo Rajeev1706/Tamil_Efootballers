@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { Users, Search, Calendar, ArrowLeftRight, Settings, ClipboardList, Trophy, Gavel, Target, RefreshCw, Camera } from "lucide-react"
+import { Users, Search, Calendar, ArrowLeftRight, Settings, ClipboardList, Trophy, Gavel, Target, RefreshCw, Camera, IdCard } from "lucide-react"
 import Layout from "../components/layout/Layout"
 import TeamHeader from "../components/team/TeamHeader"
 import Squad from "../components/team/Squad"
@@ -11,6 +11,7 @@ import TeamSettings from "../components/team/TeamSettings"
 import FixtureMaker from "../components/team/FixtureMaker"
 import TeamResults from "../components/team/TeamResults"
 import SquadImageTab from "../components/team/SquadImageTab"
+import PlayerIdTab from "../components/team/PlayerIdTab"
 import AuctionPlanner from "../components/team/auction/AuctionPlanner"
 import ReplacementModule from "../components/common/ReplacementModule"
 import Loading from "../components/common/Loading"
@@ -30,6 +31,7 @@ const TABS = [
   { id: "trades",      label: "Trades",        icon: ArrowLeftRight },
   { id: "auction",     label: "Auction",       icon: Target         },
   { id: "squad-image", label: "Squad Image",   icon: Camera         },
+  { id: "player-id",   label: "Player ID",     icon: IdCard         },
   { id: "settings",    label: "Settings",      icon: Settings       },
 ]
 
@@ -230,6 +232,7 @@ export default function TeamDashboard() {
             />
           )}
           {activeTab === "squad-image" && <SquadImageTab players={myPlayers} />}
+          {activeTab === "player-id" && <PlayerIdTab teamId={user?.teamId} />}
           {activeTab === "settings" && <TeamSettings team={teamData} />}
         </div>
       </div>

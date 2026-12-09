@@ -333,3 +333,25 @@ export const teamKnockoutApi = {
   saveLeg:     (matchId, leg, team1Score, team2Score)  => api.patch(`/team-knockout/matches/${matchId}/leg`, { leg, team1Score, team2Score }).then(r => r.data),
   deleteCurrent: ()                                     => api.delete("/team-knockout/current").then(r => r.data),
 }
+
+export const friendliesApi = {
+  forPlayer: (id)        => api.get(`/friendlies/player/${id}`).then(r => r.data),
+  h2h:       (p1, p2)    => api.get(`/friendlies/h2h/${p1}/${p2}`).then(r => r.data),
+  create:    (body)      => api.post("/friendlies", body).then(r => r.data),
+  update:    (id, body)  => api.patch(`/friendlies/${id}`, body).then(r => r.data),
+  remove:    (id, recordedById) => api.delete(`/friendlies/${id}`, { params: { recordedById } }).then(r => r.data),
+  updateSeries: (id, body) => api.patch(`/friendlies/series/${id}`, body).then(r => r.data),
+  removeSeries: (id, recordedById) => api.delete(`/friendlies/series/${id}`, { params: { recordedById } }).then(r => r.data),
+}
+
+export const playerIdsApi = {
+  forTeam:       (teamId)      => api.get(`/player-ids/team/${teamId}`).then(r => r.data),
+  add:           (playerId, value) => api.post("/player-ids", { playerId, value }).then(r => r.data),
+  edit:          (id, value)   => api.patch(`/player-ids/${id}`, { value }).then(r => r.data),
+  remove:        (id)          => api.delete(`/player-ids/${id}`).then(r => r.data),
+  dismissRequest:(id)          => api.post(`/player-ids/requests/${id}/dismiss`).then(r => r.data),
+  requests:      ()            => api.get("/player-ids/requests").then(r => r.data),
+  decideRequest: (id, action)  => api.patch(`/player-ids/requests/${id}`, { action }).then(r => r.data),
+  alerts:        (status)      => api.get("/player-ids/alerts", { params: { status } }).then(r => r.data),
+  setAlertStatus:(id, status)  => api.patch(`/player-ids/alerts/${id}`, { status }).then(r => r.data),
+}
