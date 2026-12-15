@@ -233,6 +233,11 @@ function FinalsSetPanel({ match }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: qKey }),
   })
 
+  const resetMut = useMutation({
+    mutationFn: (configId) => api.delete(`/finals-sets/${configId}`).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qKey }),
+  })
+
   // Per-matchup score state: { [matchupId]: { t1: "", t2: "" } }
   const [scoreInputs, setScoreInputs] = useState({})
 
@@ -301,11 +306,24 @@ function FinalsSetPanel({ match }) {
         <span className="text-xs font-bold uppercase tracking-wide text-violet-400">
           🎯 Set Format — {doneMatchups}/{totalMatchups} done
         </span>
-        <span className="text-xs font-mono text-white">
-          <span className="text-emerald-400 font-bold">{team1Wins}</span>
-          <span className="text-slate-500 mx-1">–</span>
-          <span className="text-blue-400 font-bold">{team2Wins}</span>
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-mono text-white">
+            <span className="text-emerald-400 font-bold">{team1Wins}</span>
+            <span className="text-slate-500 mx-1">–</span>
+            <span className="text-blue-400 font-bold">{team2Wins}</span>
+          </span>
+          <button
+            onClick={() => {
+              if (!confirm("Reset the set format? The selected sets, players, draw and all set scores will be cleared so you can set it up again.")) return
+              setScoreInputs({})
+              resetMut.mutate(config.id)
+            }}
+            disabled={resetMut.isPending}
+            title="Reset set format"
+            className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded border border-rose-500/30 text-rose-400 hover:bg-rose-500/10 disabled:opacity-40">
+            <RefreshCw className="w-3 h-3" /> {resetMut.isPending ? "Resetting…" : "Reset"}
+          </button>
+        </div>
       </div>
 
       {winner && (

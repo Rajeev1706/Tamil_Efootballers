@@ -435,6 +435,17 @@ router.post("/:configId/set/:setId/score", authenticate, adminOnly, async (req, 
   } catch (err) { next(err) }
 })
 
+// ── DELETE /api/finals-sets/:configId  — admin resets the set format ─────────
+// Removes the config with its sets, players, draw and scores (all cascade), so the
+// match goes back to "Setup Set Format". Nothing else (toss, leg results) is touched.
+router.delete("/:configId", authenticate, adminOnly, async (req, res, next) => {
+  try {
+    const r = await query("DELETE FROM finals_set_config WHERE id=$1 RETURNING id", [req.params.configId])
+    if (!r.rows[0]) return res.status(404).json({ error: "Config not found" })
+    res.json({ success: true })
+  } catch (err) { next(err) }
+})
+
 // ── POST /api/finals-sets/:configId/force-winner  — admin force picks winner ──
 router.post("/:configId/force-winner", authenticate, adminOnly, async (req, res, next) => {
   try {
