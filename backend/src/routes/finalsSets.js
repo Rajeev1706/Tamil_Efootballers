@@ -8,6 +8,35 @@ import { authenticate, adminOnly } from "../middleware/auth.js"
 const router = Router()
 
 // ── Migrations (run on startup) ───────────────────────────────────────────────
+// ── match_records helpers ─────────────────────────────────────────────────────
+// Set-format games are logged like every other tournament game: with scores,
+// season and a tournament type, so they show in match records / match history.
+// 'playoff_set' is the type; if the column rejects a new value we fall back to the
+// existing 'playoff_tiebreaker' value that the playoff flow already uses.
+async function setMatchType(matchSource, matchId) {
+  return "playoff_set"
+}
+
+async function insertRecord(pid, oid, result, grade, own, opp, season, matchType, userId) {
+  const sql = `
+    INSERT INTO match_records
+      (player_id, opponent_id, result, opponent_grade, match_type, player_score, opponent_score, recorded_at, recorded_by, season_number)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,CURRENT_DATE,$8,$9) RETURNING id`
+  try {
+    return (await query(sql, [pid, oid, result, grade, matchType, own, opp, userId ?? null, season])).rows[0].id
+  } catch (e) {
+    return (await query(sql, [pid, oid, result, grade, "playoff_tiebreaker", own, opp, userId ?? null, season])).rows[0].id
+  }
+}
+
+async function updateRecord(id, result, own, opp, season, matchType) {
+  const sql = `UPDATE match_records SET result=$1, player_score=$2, opponent_score=$3, season_number=$4, match_type=$5 WHERE id=$6`
+  try { await query(sql, [result, own, opp, season, matchType, id]) }
+  catch (e) { await query(sql, [result, own, opp, season, "playoff_tiebreaker", id]) }
+}
+
+const resultOf = (a, b) => (a > b ? "win" : a < b ? "loss" : "draw")
+
 ;(async () => {
   try {
     await query(`
@@ -56,6 +85,34 @@ const router = Router()
                           CHECK (status IN ('pending','completed'))
       )
     `)
+    await query(`ALTER TABLE finals_set_matchups ADD COLUMN IF NOT EXISTS team1_record_id INT`)
+    await query(`ALTER TABLE finals_set_matchups ADD COLUMN IF NOT EXISTS team2_record_id INT`)
+
+    // One-time backfill: set results saved before this fix were logged in match_records
+    // without scores / tournament type / season. Fix those rows in place and link them.
+    const old = (await query(`
+      SELECT m.id, m.team1_player_id, m.team2_player_id, m.team1_score, m.team2_score, c.season_number, c.match_source, c.match_id
+      FROM finals_set_matchups m
+      JOIN finals_sets s ON s.id = m.set_id
+      JOIN finals_set_config c ON c.id = s.config_id
+      WHERE m.status='completed' AND m.team1_record_id IS NULL
+    `)).rows
+    for (const m of old) {
+      const t1 = Number(m.team1_score), t2 = Number(m.team2_score)
+      const fix = async (pid, oid, own, opp) => {
+        const row = (await query(`
+          SELECT id FROM match_records
+          WHERE player_id=$1 AND opponent_id=$2 AND fixture_id IS NULL
+            AND player_score IS NULL AND opponent_score IS NULL AND recorded_by IS NOT NULL
+          ORDER BY id DESC LIMIT 1`, [pid, oid])).rows[0]
+        if (!row) return null
+        await updateRecord(row.id, own > opp ? "win" : own < opp ? "loss" : "draw", own, opp, m.season_number, await setMatchType(m.match_source, m.match_id))
+        return row.id
+      }
+      const a = await fix(m.team1_player_id, m.team2_player_id, t1, t2)
+      const b = await fix(m.team2_player_id, m.team1_player_id, t2, t1)
+      await query("UPDATE finals_set_matchups SET team1_record_id=$1, team2_record_id=$2 WHERE id=$3", [a, b, m.id])
+    }
     console.log("[finals-sets] tables ready")
   } catch (e) {
     console.error("[finals-sets] migration error:", e.message)
@@ -298,7 +355,11 @@ router.post("/:configId/set/:setId/draw", authenticate, adminOnly, async (req, r
       return res.status(400).json({ error: "Set must have equal players from both teams" })
     }
 
-    // Clear existing matchups for this set
+    // Clear existing matchups for this set (and any match records they had logged)
+    await query(`
+      DELETE FROM match_records WHERE id IN (
+        SELECT unnest(ARRAY[team1_record_id, team2_record_id]) FROM finals_set_matchups
+        WHERE set_id=$1 AND team1_record_id IS NOT NULL)`, [setId])
     await query("DELETE FROM finals_set_matchups WHERE set_id=$1", [setId])
 
     // Random draw: shuffle team2, pair with team1 in order
@@ -360,21 +421,24 @@ router.post("/:configId/set/:setId/score", authenticate, adminOnly, async (req, 
         WHERE id=$4
       `, [t1, t2, winnerPlayerId, matchupId])
 
-      // Log match_records only on first completion (avoid duplicates on re-submit)
-      if (!wasAlreadyDone) {
+      // Log to match_records (scores + season + tournament type). First save inserts
+      // both players' rows; editing the score updates those same rows (no duplicates).
+      const cfgRow    = (await query("SELECT season_number, match_source, match_id FROM finals_set_config WHERE id=$1", [configId])).rows[0]
+      const season    = cfgRow?.season_number
+      const matchType = await setMatchType(cfgRow?.match_source, cfgRow?.match_id)
+      const p1Result  = resultOf(t1, t2)
+      const p2Result  = resultOf(t2, t1)
+
+      if (wasAlreadyDone && mu.team1_record_id && mu.team2_record_id) {
+        await updateRecord(mu.team1_record_id, p1Result, t1, t2, season, matchType)
+        await updateRecord(mu.team2_record_id, p2Result, t2, t1, season, matchType)
+      } else {
         const p1 = (await query("SELECT grade FROM players WHERE id=$1", [mu.team1_player_id])).rows[0]
         const p2 = (await query("SELECT grade FROM players WHERE id=$1", [mu.team2_player_id])).rows[0]
         if (p1 && p2) {
-          const p1Result = t1 > t2 ? "win" : t1 < t2 ? "loss" : "draw"
-          const p2Result = t2 > t1 ? "win" : t2 < t1 ? "loss" : "draw"
-          await query(
-            "INSERT INTO match_records (player_id, opponent_id, result, opponent_grade, recorded_by) VALUES ($1,$2,$3,$4,$5)",
-            [mu.team1_player_id, mu.team2_player_id, p1Result, p2.grade, req.user.id]
-          )
-          await query(
-            "INSERT INTO match_records (player_id, opponent_id, result, opponent_grade, recorded_by) VALUES ($1,$2,$3,$4,$5)",
-            [mu.team2_player_id, mu.team1_player_id, p2Result, p1.grade, req.user.id]
-          )
+          const r1 = await insertRecord(mu.team1_player_id, mu.team2_player_id, p1Result, p2.grade, t1, t2, season, matchType, req.user.id)
+          const r2 = await insertRecord(mu.team2_player_id, mu.team1_player_id, p2Result, p1.grade, t2, t1, season, matchType, req.user.id)
+          await query("UPDATE finals_set_matchups SET team1_record_id=$1, team2_record_id=$2 WHERE id=$3", [r1, r2, matchupId])
         }
       }
     }
@@ -440,6 +504,13 @@ router.post("/:configId/set/:setId/score", authenticate, adminOnly, async (req, 
 // match goes back to "Setup Set Format". Nothing else (toss, leg results) is touched.
 router.delete("/:configId", authenticate, adminOnly, async (req, res, next) => {
   try {
+    // Remove the match records those set results logged, then the config itself
+    await query(`
+      DELETE FROM match_records WHERE id IN (
+        SELECT unnest(ARRAY[m.team1_record_id, m.team2_record_id])
+        FROM finals_set_matchups m
+        JOIN finals_sets s ON s.id = m.set_id
+        WHERE s.config_id = $1 AND m.team1_record_id IS NOT NULL)`, [req.params.configId])
     const r = await query("DELETE FROM finals_set_config WHERE id=$1 RETURNING id", [req.params.configId])
     if (!r.rows[0]) return res.status(404).json({ error: "Config not found" })
     res.json({ success: true })

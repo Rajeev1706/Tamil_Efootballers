@@ -16,7 +16,12 @@ const FILTERS = [
   { value: "revolution", label: "Revolution"     },
   { value: "ucl",        label: "UCL"            },
   { value: "duo",        label: "Duo Tournament" },
-]
+];
+// Team knockout / league playoff games (Qualifier 2, Final set format, tiebreakers)
+// belong to the Dshann League
+const isPlayoff = (t) => t === "playoff_set" || t === "playoff_tiebreaker"
+const matchesFilter = (m, f) =>
+  f === "league" ? (m.matchType === "league" || isPlayoff(m.matchType)) : m.matchType === f
 
 export default function MatchHistory({ player }) {
   const [filter, setFilter] = useState("all")
@@ -33,11 +38,11 @@ export default function MatchHistory({ player }) {
 
   const counts = useMemo(() => {
     const c = { all: seasonMatches.length }
-    for (const f of FILTERS) if (f.value !== "all") c[f.value] = seasonMatches.filter(m => m.matchType === f.value).length
+    for (const f of FILTERS) if (f.value !== "all") c[f.value] = seasonMatches.filter(m => matchesFilter(m, f.value)).length
     return c
   }, [seasonMatches])
 
-  const filtered   = filter === "all" ? seasonMatches : seasonMatches.filter(m => m.matchType === filter)
+  const filtered   = filter === "all" ? seasonMatches : seasonMatches.filter(m => matchesFilter(m, filter))
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const safePage   = Math.min(page, totalPages - 1)
   const pageItems  = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE)
@@ -98,7 +103,7 @@ export default function MatchHistory({ player }) {
                   ) : null}
                   {m.matchType && m.matchType !== "league" && (
                     <span className="text-xs text-slate-500 capitalize hidden sm:inline">
-                      · {m.matchType.toUpperCase()}
+                      · {m.matchType.startsWith("playoff") ? "PLAYOFFS" : m.matchType.toUpperCase()}
                     </span>
                   )}
                 </div>

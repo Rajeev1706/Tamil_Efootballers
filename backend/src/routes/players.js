@@ -554,6 +554,8 @@ router.get("/:id/performance-zones", async (req, res, next) => {
             WHEN 'league' THEN CONCAT('TL R', COALESCE(f.round::text, '?'))
             WHEN 'ucl'    THEN 'UCL'
             WHEN 'weekly' THEN COALESCE(wt.name, 'Weekly')
+            WHEN 'playoff_set' THEN 'Playoffs'
+            WHEN 'playoff_tiebreaker' THEN 'Playoffs'
             ELSE mr.match_type::text
           END AS label
         FROM match_records mr
