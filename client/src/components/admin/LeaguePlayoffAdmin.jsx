@@ -329,7 +329,9 @@ function FinalsSetPanel({ match }) {
       {winner && (
         <div className="flex items-center justify-center gap-2 py-2 rounded-lg bg-gold/10 border border-gold/20">
           <Crown className="w-4 h-4 text-gold" />
-          <span className="text-sm font-bold text-gold">{winner} wins the Final!</span>
+          <span className="text-sm font-bold text-gold">
+            {match.matchType === "final" ? `${winner} wins the Final!` : `${winner} advances to the Final`}
+          </span>
         </div>
       )}
 

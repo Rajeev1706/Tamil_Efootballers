@@ -35,6 +35,51 @@ async function updateRecord(id, result, own, opp, season, matchType) {
   catch (e) { await query(sql, [result, own, opp, season, "playoff_tiebreaker", id]) }
 }
 
+// Push the set-format outcome onto the playoff match itself, so the winner advances
+// (Q2 winner → Final, Final winner → champion + trophies) exactly like a normal result.
+// winnerTeamId null + status 'needs_decision' = level → 5v5 tiebreaker takes over.
+async function syncPlayoffResult(configId) {
+  const cfg = (await query("SELECT * FROM finals_set_config WHERE id=$1", [configId])).rows[0]
+  if (!cfg || !["completed", "needs_decision"].includes(cfg.status)) return
+  const table = cfg.match_source
+  const match = (await query(`SELECT * FROM ${table} WHERE id=$1`, [cfg.match_id])).rows[0]
+  if (!match) return
+
+  const setIds = (await query("SELECT id FROM finals_sets WHERE config_id=$1", [configId])).rows.map(r => r.id)
+  const players = (await query("SELECT player_id, team_id FROM finals_set_players WHERE set_id = ANY($1)", [setIds])).rows
+  const teamOf = Object.fromEntries(players.map(p => [p.player_id, p.team_id]))
+  const mus = (await query("SELECT winner_player_id FROM finals_set_matchups WHERE set_id = ANY($1)", [setIds])).rows
+  let t1 = 0, t2 = 0
+  for (const m of mus) {
+    if (!m.winner_player_id) continue
+    if (teamOf[m.winner_player_id] === match.team1_id) t1++
+    else if (teamOf[m.winner_player_id] === match.team2_id) t2++
+  }
+
+  if (cfg.status === "needs_decision") {
+    if (table === "team_league_playoffs") {
+      await query(
+        "UPDATE team_league_playoffs SET team1_score=$1, team2_score=$2, winner_team_id=NULL, status='needs_decision' WHERE id=$3",
+        [t1, t2, match.id])
+    }
+    return
+  }
+
+  const winnerId = cfg.winner_team_id
+  if (!winnerId) return
+  if (table === "team_league_playoffs") {
+    await query(
+      "UPDATE team_league_playoffs SET team1_score=$1, team2_score=$2, winner_team_id=$3, status='completed' WHERE id=$4",
+      [t1, t2, winnerId, match.id])
+    const { advanceLeaguePlayoffWinner } = await import("../services/leaguePlayoffLogic.js")
+    await advanceLeaguePlayoffWinner(match, winnerId)
+  } else {
+    await query("UPDATE team_knockout_matches SET winner_id=$1, status='completed' WHERE id=$2", [winnerId, match.id])
+    const { advanceKnockoutWinner } = await import("../services/knockoutLogic.js")
+    await advanceKnockoutWinner(match, winnerId)
+  }
+}
+
 const resultOf = (a, b) => (a > b ? "win" : a < b ? "loss" : "draw")
 
 ;(async () => {
@@ -112,6 +157,11 @@ const resultOf = (a, b) => (a > b ? "win" : a < b ? "loss" : "draw")
       const a = await fix(m.team1_player_id, m.team2_player_id, t1, t2)
       const b = await fix(m.team2_player_id, m.team1_player_id, t2, t1)
       await query("UPDATE finals_set_matchups SET team1_record_id=$1, team2_record_id=$2 WHERE id=$3", [a, b, m.id])
+    }
+    // Configs finished before this fix never advanced their winner — sync them now
+    const finished = (await query("SELECT id FROM finals_set_config WHERE status IN ('completed','needs_decision')")).rows
+    for (const c of finished) {
+      try { await syncPlayoffResult(c.id) } catch (e) { console.error("[finals-sets] sync", c.id, e.message) }
     }
     console.log("[finals-sets] tables ready")
   } catch (e) {
@@ -492,6 +542,7 @@ router.post("/:configId/set/:setId/score", authenticate, adminOnly, async (req, 
         "UPDATE finals_set_config SET status=$1, winner_team_id=$2 WHERE id=$3",
         [newStatus, winnerTeamId, configId]
       )
+      await syncPlayoffResult(configId)
     }
 
     const config = await buildFullConfig(configId)
@@ -528,6 +579,7 @@ router.post("/:configId/force-winner", authenticate, adminOnly, async (req, res,
       "UPDATE finals_set_config SET winner_team_id=$1, status='completed' WHERE id=$2",
       [winnerTeamId, configId]
     )
+    await syncPlayoffResult(configId)
     const config = await buildFullConfig(configId)
     res.json({ config })
   } catch (err) { next(err) }
