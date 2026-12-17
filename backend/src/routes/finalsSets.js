@@ -45,6 +45,11 @@ async function syncPlayoffResult(configId) {
   const match = (await query(`SELECT * FROM ${table} WHERE id=$1`, [cfg.match_id])).rows[0]
   if (!match) return
 
+  // Already recorded on the playoff match with the same winner → nothing to do.
+  // (Without this, a restart re-ran the awards for old seasons on today's rosters.)
+  const recordedWinner = table === "team_league_playoffs" ? match.winner_team_id : match.winner_id
+  if (match.status === "completed" && cfg.status === "completed" && recordedWinner === cfg.winner_team_id) return
+
   const setIds = (await query("SELECT id FROM finals_sets WHERE config_id=$1", [configId])).rows.map(r => r.id)
   const players = (await query("SELECT player_id, team_id FROM finals_set_players WHERE set_id = ANY($1)", [setIds])).rows
   const teamOf = Object.fromEntries(players.map(p => [p.player_id, p.team_id]))
@@ -159,7 +164,11 @@ const resultOf = (a, b) => (a > b ? "win" : a < b ? "loss" : "draw")
       await query("UPDATE finals_set_matchups SET team1_record_id=$1, team2_record_id=$2 WHERE id=$3", [a, b, m.id])
     }
     // Configs finished before this fix never advanced their winner — sync them now
-    const finished = (await query("SELECT id FROM finals_set_config WHERE status IN ('completed','needs_decision')")).rows
+    // Current season only — past seasons are already settled and must never be re-awarded.
+    const finished = (await query(`
+      SELECT id FROM finals_set_config
+      WHERE status IN ('completed','needs_decision')
+        AND season_number = (SELECT value::int FROM app_settings WHERE key = 'current_season')`)).rows
     for (const c of finished) {
       try { await syncPlayoffResult(c.id) } catch (e) { console.error("[finals-sets] sync", c.id, e.message) }
     }
