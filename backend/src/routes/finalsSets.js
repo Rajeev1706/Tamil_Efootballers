@@ -172,6 +172,15 @@ const resultOf = (a, b) => (a > b ? "win" : a < b ? "loss" : "draw")
     for (const c of finished) {
       try { await syncPlayoffResult(c.id) } catch (e) { console.error("[finals-sets] sync", c.id, e.message) }
     }
+    // Current season's Final already decided? Make sure every award (incl. Golden Boot) is in place.
+    try {
+      const curSeason = parseInt((await query("SELECT value FROM app_settings WHERE key = 'current_season'")).rows[0]?.value)
+      const fin = (await query("SELECT 1 FROM team_league_playoffs WHERE season_number=$1 AND match_type='final' AND status='completed'", [curSeason])).rows[0]
+      if (fin) {
+        const { applyLeagueKnockoutAwards } = await import("../services/leagueKnockoutAwards.js")
+        await applyLeagueKnockoutAwards(curSeason)
+      }
+    } catch (e) { console.error("[finals-sets] award check:", e.message) }
     console.log("[finals-sets] tables ready")
   } catch (e) {
     console.error("[finals-sets] migration error:", e.message)

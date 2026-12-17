@@ -1789,38 +1789,10 @@ router.patch("/playoffs/:id/result", authenticate, adminOnly, async (req, res, n
       // Winner → Final (team2 slot), loser eliminated (3rd place)
       await query("UPDATE team_league_playoffs SET team2_id=$1 WHERE season_number=$2 AND match_type='final'", [winnerId, match.season_number])
     } else if (match.match_type === "final") {
-      // Champion decided — award season BDR based on the PLAYOFF result,
-      // not raw group-stage standings. Only ever fires once per season.
-      if (await claimAward("team_league_season", match.season_number)) {
-        const eliminatorRes = await query(
-          "SELECT winner_team_id, team1_id, team2_id FROM team_league_playoffs WHERE season_number=$1 AND match_type='eliminator'",
-          [match.season_number]
-        )
-        const elim = eliminatorRes.rows[0]
-        const fourthPlaceId = elim.winner_team_id === elim.team1_id ? elim.team2_id : elim.team1_id
-
-        const qualifier2Res = await query(
-          "SELECT winner_team_id, team1_id, team2_id FROM team_league_playoffs WHERE season_number=$1 AND match_type='qualifier2'",
-          [match.season_number]
-        )
-        const q2 = qualifier2Res.rows[0]
-        const thirdPlaceId = q2.winner_team_id === q2.team1_id ? q2.team2_id : q2.team1_id
-
-        const placements = [
-          { teamId: winnerId,      bdr: 12, flatPts: 12, label: "Team League Champion"  },
-          { teamId: loserId,       bdr: 9,  flatPts: 9,  label: "Team League Runner-up" },
-          { teamId: thirdPlaceId,  bdr: 7,  flatPts: 7,  label: "Team League 3rd Place" },
-          { teamId: fourthPlaceId, bdr: 5,  flatPts: 5,  label: "Team League 4th Place" },
-        ]
-        for (const { teamId, bdr, flatPts, label } of placements) {
-          const playersRes = await query("SELECT id FROM players WHERE team_id = $1", [teamId])
-          for (const p of playersRes.rows) {
-            await addBdrWithLabel(p.id, bdr, label)
-            await addLeagueBdr(p.id, bdr) // track league BDR separately
-          }
-          await addTeamChampionshipPts(teamId, flatPts) // flat team pts
-        }
-      }
+      // Champion decided — trophies, BDR and team points for all four positions
+      // come from the playoff bracket (shared, correction-safe awarder).
+      const { applyLeagueKnockoutAwards } = await import("../services/leagueKnockoutAwards.js")
+      await applyLeagueKnockoutAwards(match.season_number)
 
       // Trophy awards — re-checked EVERY time the Final's result is saved
       // (not gated by claimAward above), so correcting a wrong Final result
@@ -1831,24 +1803,6 @@ router.patch("/playoffs/:id/result", authenticate, adminOnly, async (req, res, n
         sourceKey: `league-knockout-final-s${match.season_number}`,
         trophyColumn: "trophy2_count",
         playerIds: rosterRes.rows.map(r => r.id),
-        seasonNumber: match.season_number,
-      })
-
-      const topScorerRes = await query(`
-        SELECT p.id,
-          COALESCE(SUM(CASE WHEN mr.player_id=p.id THEN mr.player_score WHEN mr.opponent_id=p.id THEN mr.opponent_score ELSE 0 END),0) AS goals,
-          COALESCE(SUM(CASE WHEN mr.player_id=p.id THEN mr.opponent_score WHEN mr.opponent_id=p.id THEN mr.player_score ELSE 0 END),0) AS conceded
-        FROM players p
-        LEFT JOIN match_records mr ON (mr.player_id=p.id OR mr.opponent_id=p.id) AND mr.match_type='league'
-        GROUP BY p.id
-        ORDER BY goals DESC, conceded ASC
-        LIMIT 1
-      `)
-      const topScorer = topScorerRes.rows[0]
-      await awardOrReassignTrophy({
-        sourceKey: `team_league_golden_boot_season_${match.season_number}`,
-        trophyColumn: "trophy6_count",
-        playerId: topScorer?.goals > 0 ? topScorer.id : null,
         seasonNumber: match.season_number,
       })
 
